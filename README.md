@@ -25,11 +25,9 @@ anywhere, and it keeps working on a plane or without Wi-Fi.
 
 ## Install
 
-<!-- CHROME_WEB_STORE_LINK: replace this block with the listing URL once published. -->
+**[Add Open Reader to Chrome](https://chromewebstore.google.com/detail/open-reader/cdncgbkpaegmgmdkiomkojbmghcilpll)** from the Chrome Web Store. It updates itself.
 
-**Chrome Web Store:** coming soon.
-
-**Until then, install it by hand:**
+**Or install it by hand** from a GitHub release:
 
 1. Download `open-reader-1.0.0-chrome.zip` from the
    [latest release](https://github.com/developeruche/open-reader/releases/latest) and unzip it.

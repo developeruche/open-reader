@@ -24,8 +24,9 @@ OPFS `models/<modelId>/<version>/<path>`; the installed index is `models.install
 `chrome.storage.local`. `pnpm models:fetch [all|<id>…]` fills `models/cache/` for tests and
 `pnpm build:offline`.
 
-Storage belongs to the extension's origin (`chrome-extension://ciacahokbkkhcpoefghbmnmilbaalcem`;
-the manifest `key` pins the ID). Chrome deletes it all when the extension is removed, and
+Storage belongs to the extension's origin (`chrome-extension://cdncgbkpaegmgmdkiomkojbmghcilpll` for the
+Chrome Web Store version, and `chrome-extension://ciacahokbkkhcpoefghbmnmilbaalcem` for other builds,
+whose manifest `key` pins the ID). Chrome deletes it all when the extension is removed, and
 Options → Voices & models → **Remove** or Options → Storage free parts of it. Nothing is written
 outside the browser profile.
 

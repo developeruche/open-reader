@@ -1,5 +1,7 @@
 # Chrome Web Store listing
 
+Live at https://chromewebstore.google.com/detail/open-reader/cdncgbkpaegmgmdkiomkojbmghcilpll (extension ID `cdncgbkpaegmgmdkiomkojbmghcilpll`).
+
 Copy-ready text for each field of the Chrome Web Store developer dashboard. Upload the zip from
 `pnpm zip:store` (`output/open-reader-<version>-chrome.zip`).
 

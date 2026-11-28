@@ -22,8 +22,8 @@ const RUNTIME_ASSETS: [src: string, dest: string][] = [
     'node_modules/@diffusionstudio/piper-wasm/build/piper_phonemize.data',
     'piper/piper_phonemize.data',
   ],
-  // OCR (§8.5, ADR 0020): tesseract.js worker, the SIMD LSTM core, and English best_int data.
-  ['node_modules/tesseract.js/dist/worker.min.js', 'tesseract/worker.min.js'],
+  // OCR (§8.5, ADR 0020): the SIMD LSTM core and English best_int data. The worker script is
+  // written by tesseractWorker() below, with its CDN fallbacks removed.
   [
     'node_modules/tesseract.js-core/tesseract-core-simd-lstm.wasm.js',
     'tesseract/tesseract-core-simd-lstm.wasm.js',
@@ -33,6 +33,60 @@ const RUNTIME_ASSETS: [src: string, dest: string][] = [
     'tesseract/lang/eng.traineddata.gz',
   ],
 ];
+
+/**
+ * Replaces each `find` in `source` with `replace`, failing the build if one is missing, so a
+ * tesseract.js upgrade that moves a CDN fallback cannot ship it silently.
+ */
+function stripRemote(source: string, label: string, swaps: [find: string, replace: string][]) {
+  let out = source;
+  for (const [find, replace] of swaps) {
+    if (!out.includes(find)) throw new Error(`${label}: expected CDN fallback not found: ${find}`);
+    out = out.split(find).join(replace);
+  }
+  if (/cdn\.jsdelivr\.net|unpkg\.com/.test(out))
+    throw new Error(`${label}: a CDN URL is left after stripping`);
+  return out;
+}
+
+/**
+ * The tesseract.js worker defaults its core and language data to jsDelivr when no path is
+ * given. OcrEngine always passes the bundled paths, but MV3 review rejects remotely hosted code
+ * even as an unused default, so the defaults point inside the extension instead.
+ */
+function tesseractWorker(): string {
+  return stripRemote(
+    readFileSync('node_modules/tesseract.js/dist/worker.min.js', 'utf8'),
+    'tesseract/worker.min.js',
+    [
+      ['"https://cdn.jsdelivr.net/npm/tesseract.js-core@v".concat(', '"/tesseract/".concat('],
+      ['"https://cdn.jsdelivr.net/npm/@tesseract.js-data/".concat(', '"/tesseract/lang/".concat('],
+    ],
+  );
+}
+
+/** Script CDNs that must never appear in shipped code. */
+const REMOTE_CODE = /cdn\.jsdelivr\.net|unpkg\.com|cdnjs\.cloudflare\.com|esm\.sh|skypack\.dev/;
+
+/** The same fallback in the main-thread half of tesseract.js, bundled into the reader. */
+const TESSERACT_DEFAULTS = /tesseract\.js\/src\/worker\/browser\/defaultOptions\.js$/;
+function stripTesseractCdn() {
+  return {
+    name: 'open-reader:strip-tesseract-cdn',
+    enforce: 'pre' as const,
+    transform(code: string, id: string) {
+      if (!TESSERACT_DEFAULTS.test(id)) return;
+      return stripRemote(code, id, [
+        // Otherwise the whole package.json (scripts, URLs) is bundled to read one field.
+        ["require('../../../package.json').version", "'unused'"],
+        [
+          '`https://cdn.jsdelivr.net/npm/tesseract.js@v${version}/dist/worker.min.js`',
+          "'/tesseract/worker.min.js'",
+        ],
+      ]);
+    },
+  };
+}
 
 /** PDF.js worker, WASM image decoders, standard fonts and cMaps (§8.2), all local. */
 function pdfAssets(): [string, string][] {
@@ -77,7 +131,7 @@ export default defineConfig({
   outDir: 'output',
   modules: ['@wxt-dev/module-react'],
   vite: () => ({
-    plugins: [tailwindcss()],
+    plugins: [tailwindcss(), stripTesseractCdn()],
     // onnxruntime-web's "extern wasm" build loads its WASM from env.wasm.wasmPaths (/ort/, copied
     // below) instead of emitting a second 28 MB copy through import.meta.url.
     // Vite's default client conditions plus ORT's.
@@ -94,6 +148,21 @@ export default defineConfig({
     'build:publicAssets': (_wxt, files) => {
       for (const [src, dest] of [...RUNTIME_ASSETS, ...pdfAssets(), ...offlineModels()])
         files.push({ absoluteSrc: path.resolve(src), relativeDest: dest });
+      files.push({ contents: tesseractWorker(), relativeDest: 'tesseract/worker.min.js' });
+    },
+    // MV3 forbids remotely hosted code, and store review flags any script CDN URL in the package.
+    'build:done': (wxt) => {
+      const hits: string[] = [];
+      const walk = (dir: string) => {
+        for (const name of readdirSync(dir)) {
+          const p = path.join(dir, name);
+          if (statSync(p).isDirectory()) walk(p);
+          else if (/\.(m?js|html)$/.test(name) && REMOTE_CODE.test(readFileSync(p, 'utf8')))
+            hits.push(path.relative(wxt.config.outDir, p));
+        }
+      };
+      walk(wxt.config.outDir);
+      if (hits.length) throw new Error(`Remote code URL in the build: ${hits.join(', ')}`);
     },
     // The component gallery is a test fixture; keep it out of production builds.
     'entrypoints:resolved': (wxt, entrypoints) => {
